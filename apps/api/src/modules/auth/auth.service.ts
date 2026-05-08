@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  Inject,
   Injectable,
   NotFoundException,
   UnauthorizedException
@@ -14,34 +13,29 @@ import { DatabaseService } from "../../database/database.service";
 import { AuthTokenPayload, AuthUser } from "./auth.types";
 import { SmsVerificationService } from "./sms-verification.service";
 
-const UNIVERSAL_CODE = "6666";
 const ADMIN_INVITE_CODE = "AABBCC";
-type VerificationScene = "REGISTER" | "LOGIN";
 
 const message = {
-  incompleteRegister:
-    "\u8bf7\u5b8c\u6574\u586b\u5199\u7528\u6237\u540d\u3001\u5bc6\u7801\u3001\u786e\u8ba4\u5bc6\u7801\u548c\u624b\u673a\u53f7\u3002",
-  passwordTooShort: "\u5bc6\u7801\u81f3\u5c11\u9700\u8981 6 \u4f4d\u3002",
-  passwordMismatch: "\u4e24\u6b21\u8f93\u5165\u7684\u5bc6\u7801\u4e0d\u4e00\u81f4\u3002",
-  invalidPhone: "\u8bf7\u8f93\u5165 11 \u4f4d\u624b\u673a\u53f7\u3002",
-  invalidVerificationCode:
-    "\u9a8c\u8bc1\u7801\u9519\u8bef\u6216\u5df2\u5931\u6548\uff0c\u8bf7\u91cd\u65b0\u8f93\u5165\u3002",
-  invalidAdminCode: "\u7ba1\u7406\u5458\u8eab\u4efd\u7801\u4e0d\u6b63\u786e\u3002",
-  phoneExists: "\u8be5\u624b\u673a\u53f7\u5df2\u6ce8\u518c\uff0c\u8bf7\u76f4\u63a5\u767b\u5f55\u3002",
-  usernameExists: "\u8be5\u7528\u6237\u540d\u5df2\u5b58\u5728\uff0c\u8bf7\u66f4\u6362\u4e00\u4e2a\u7528\u6237\u540d\u3002",
-  adminRegisterSuccess:
-    "\u6ce8\u518c\u6210\u529f\uff0c\u5df2\u521b\u5efa\u7ba1\u7406\u5458\u8d26\u53f7\u3002",
-  registerSuccess: "\u6ce8\u518c\u6210\u529f\uff0c\u8bf7\u524d\u5f80\u767b\u5f55\u3002",
-  loginMissing: "\u8bf7\u8f93\u5165\u7528\u6237\u540d\u548c\u5bc6\u7801\u3002",
-  loginFailed: "\u7528\u6237\u540d\u6216\u5bc6\u7801\u9519\u8bef\u3002",
-  phoneNotFound:
-    "\u8be5\u624b\u673a\u53f7\u5c1a\u672a\u6ce8\u518c\uff0c\u8bf7\u5148\u6ce8\u518c\u3002",
-  verificationCodeSent: "\u9a8c\u8bc1\u7801\u5df2\u53d1\u9001\uff0c\u8bf7\u7559\u610f\u77ed\u4fe1\u3002",
-  sessionExpired:
-    "\u767b\u5f55\u72b6\u6001\u5df2\u5931\u6548\uff0c\u8bf7\u91cd\u65b0\u767b\u5f55\u3002",
-  accountDisabled: "\u5f53\u524d\u8d26\u53f7\u4e0d\u53ef\u7528\uff0c\u8bf7\u8054\u7cfb\u7ba1\u7406\u5458\u3002",
-  loginSuccess: "\u767b\u5f55\u6210\u529f\u3002"
+  incompleteRegister: "请完整填写用户名、密码、确认密码和手机号。",
+  passwordTooShort: "密码至少需要 6 位。",
+  passwordMismatch: "两次输入的密码不一致。",
+  invalidPhone: "请输入 11 位手机号。",
+  invalidVerificationCode: "验证码错误或已失效，请重新输入。",
+  invalidAdminCode: "管理员身份码不正确。",
+  phoneExists: "该手机号已注册，请直接登录。",
+  usernameExists: "该用户名已存在，请更换一个用户名。",
+  adminRegisterSuccess: "注册成功，已创建管理员账号。",
+  registerSuccess: "注册成功，请前往登录。",
+  loginMissing: "请输入用户名和密码。",
+  loginFailed: "用户名或密码错误。",
+  phoneNotFound: "该手机号尚未注册，请先注册。",
+  verificationCodeSent: "验证码已发送，请留意短信。",
+  sessionExpired: "登录状态已失效，请重新登录。",
+  accountDisabled: "当前账号不可用，请联系管理员。",
+  loginSuccess: "登录成功。"
 } as const;
+
+type VerificationScene = "REGISTER" | "LOGIN";
 
 interface RegisterInput {
   username: string;
@@ -80,8 +74,28 @@ interface AuthUserRow extends RowDataPacket {
 export class AuthService {
   constructor(
     private readonly database: DatabaseService,
-    private readonly config: AppConfigService
+    private readonly config: AppConfigService,
+    private readonly smsVerificationService: SmsVerificationService
   ) {}
+
+  async sendVerificationCode(input: SendVerificationCodeInput) {
+    const phone = input.phone.trim();
+
+    if (!/^\d{11}$/.test(phone)) {
+      throw new BadRequestException(message.invalidPhone);
+    }
+
+    await this.assertPhoneAllowedForScene(phone, input.scene);
+
+    const result = await this.smsVerificationService.sendLoginOrRegisterCode(phone);
+
+    return {
+      message: result.message || message.verificationCodeSent,
+      provider: result.provider,
+      retryAfterSeconds: result.retryAfterSeconds,
+      expiresInSeconds: result.expiresInSeconds
+    };
+  }
 
   async register(input: RegisterInput) {
     const username = input.username.trim();
@@ -89,27 +103,25 @@ export class AuthService {
     const inviteCode = (input.inviteCode ?? "").trim();
 
     if (!username || !phone || !input.password || !input.confirmPassword) {
-      throw new BadRequestException("请完整填写用户名、密码、确认密码和手机号。");
+      throw new BadRequestException(message.incompleteRegister);
     }
 
     if (input.password.length < 6) {
-      throw new BadRequestException("密码至少需要 6 位。");
+      throw new BadRequestException(message.passwordTooShort);
     }
 
     if (input.password !== input.confirmPassword) {
-      throw new BadRequestException("两次输入的密码不一致。");
+      throw new BadRequestException(message.passwordMismatch);
     }
 
     if (!/^\d{11}$/.test(phone)) {
-      throw new BadRequestException("请输入 11 位手机号。");
+      throw new BadRequestException(message.invalidPhone);
     }
 
-    if (input.verificationCode.trim() !== UNIVERSAL_CODE) {
-      throw new BadRequestException("验证码错误，当前演示环境固定验证码为 6666。");
-    }
+    await this.verifyPhoneCode(phone, input.verificationCode);
 
     if (inviteCode && inviteCode !== ADMIN_INVITE_CODE) {
-      throw new BadRequestException("身份码不正确。");
+      throw new BadRequestException(message.invalidAdminCode);
     }
 
     const passwordHash = await bcrypt.hash(input.password, 10);
@@ -120,7 +132,7 @@ export class AuthService {
     );
 
     if (existingByPhone.length > 0) {
-      throw new BadRequestException("该手机号已注册，请直接登录。");
+      throw new BadRequestException(message.phoneExists);
     }
 
     const existingByUsername = await this.database.query<RowDataPacket[]>(
@@ -129,7 +141,7 @@ export class AuthService {
     );
 
     if (existingByUsername.length > 0) {
-      throw new BadRequestException("该用户名已存在，请更换一个用户名。");
+      throw new BadRequestException(message.usernameExists);
     }
 
     const role = inviteCode === ADMIN_INVITE_CODE ? "admin" : "user";
@@ -166,10 +178,7 @@ export class AuthService {
     });
 
     return {
-      message:
-        role === "admin"
-          ? "注册成功，已创建管理员账号。"
-          : "注册成功，请前往登录。",
+      message: role === "admin" ? message.adminRegisterSuccess : message.registerSuccess,
       user: {
         id: userId,
         username,
@@ -183,13 +192,13 @@ export class AuthService {
     const username = input.username.trim();
 
     if (!username || !input.password) {
-      throw new BadRequestException("请输入用户名和密码。");
+      throw new BadRequestException(message.loginMissing);
     }
 
     const user = await this.findUserByUsername(username);
 
     if (!user) {
-      throw new UnauthorizedException("用户名或密码错误。");
+      throw new UnauthorizedException(message.loginFailed);
     }
 
     await this.ensureUserActive(user);
@@ -197,7 +206,7 @@ export class AuthService {
     const matched = await bcrypt.compare(input.password, user.password_hash);
 
     if (!matched) {
-      throw new UnauthorizedException("用户名或密码错误。");
+      throw new UnauthorizedException(message.loginFailed);
     }
 
     await this.touchLastLogin(user.id);
@@ -209,17 +218,15 @@ export class AuthService {
     const phone = input.phone.trim();
 
     if (!/^\d{11}$/.test(phone)) {
-      throw new BadRequestException("请输入 11 位手机号。");
+      throw new BadRequestException(message.invalidPhone);
     }
 
-    if (input.verificationCode.trim() !== UNIVERSAL_CODE) {
-      throw new BadRequestException("验证码错误，当前演示环境固定验证码为 6666。");
-    }
+    await this.verifyPhoneCode(phone, input.verificationCode);
 
     const user = await this.findUserByPhone(phone);
 
     if (!user) {
-      throw new NotFoundException("该手机号尚未注册，请先注册。");
+      throw new NotFoundException(message.phoneNotFound);
     }
 
     await this.ensureUserActive(user);
@@ -233,7 +240,7 @@ export class AuthService {
     const user = await this.findUserById(payload.sub);
 
     if (!user) {
-      throw new UnauthorizedException("登录状态已失效，请重新登录。");
+      throw new UnauthorizedException(message.sessionExpired);
     }
 
     await this.ensureUserActive(user);
@@ -245,15 +252,14 @@ export class AuthService {
 
   private async ensureUserActive(user: AuthUserRow) {
     if (user.status !== "ACTIVE") {
-      throw new UnauthorizedException("当前账号不可用，请联系管理员。");
+      throw new UnauthorizedException(message.accountDisabled);
     }
   }
 
   private async touchLastLogin(userId: string) {
-    await this.database.execute(
-      "UPDATE users SET last_login_at = NOW() WHERE id = ?",
-      [userId]
-    );
+    await this.database.execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [
+      userId
+    ]);
   }
 
   private async findUserByUsername(username: string) {
@@ -327,7 +333,7 @@ export class AuthService {
     const accessToken = this.signToken(authUser);
 
     return {
-      message: "登录成功。",
+      message: message.loginSuccess,
       accessToken,
       user: authUser
     };
@@ -361,8 +367,29 @@ export class AuthService {
     try {
       return jwt.verify(token, this.config.accessTokenSecret) as AuthTokenPayload;
     } catch {
-      throw new UnauthorizedException("登录状态已失效，请重新登录。");
+      throw new UnauthorizedException(message.sessionExpired);
     }
   }
-}
 
+  private async verifyPhoneCode(phone: string, verificationCode: string) {
+    await this.smsVerificationService.verifyCode(phone, verificationCode);
+  }
+
+  private async assertPhoneAllowedForScene(phone: string, scene: VerificationScene) {
+    const user = await this.findUserByPhone(phone);
+
+    if (scene === "REGISTER") {
+      if (user) {
+        throw new BadRequestException(message.phoneExists);
+      }
+
+      return;
+    }
+
+    if (!user) {
+      throw new NotFoundException(message.phoneNotFound);
+    }
+
+    await this.ensureUserActive(user);
+  }
+}

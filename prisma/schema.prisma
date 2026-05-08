@@ -1,0 +1,192 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum InviteStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+enum AssetType {
+  AVATAR
+  PROJECT_COVER
+  PROJECT_ATTACHMENT
+}
+
+enum ActorType {
+  OWNER
+  GUEST
+  ADMIN
+}
+
+model User {
+  id            String         @id @default(cuid())
+  email         String?        @unique
+  phone         String?        @unique
+  passwordHash  String
+  status        UserStatus     @default(ACTIVE)
+  lastLoginAt   DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  profile       UserProfile?
+  projects      Project[]
+  refreshTokens RefreshToken[]
+  guestSessions GuestSession[]
+
+  @@map("users")
+}
+
+model UserProfile {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  displayName   String
+  avatarAssetId String?
+  phone         String?
+  gender        String?
+  bio           String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  avatarAsset   Asset?    @relation("user_profile_avatar", fields: [avatarAssetId], references: [id], onDelete: SetNull)
+
+  @@map("user_profiles")
+}
+
+model Project {
+  id                 String              @id @default(cuid())
+  ownerUserId        String
+  coverAssetId       String?
+  friendName         String
+  friendGender       String?
+  ownerMessage       String?             @db.Text
+  sortOrder          Int                 @default(0)
+  isCompleted        Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  owner              User                @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  coverAsset         Asset?              @relation("project_cover_asset", fields: [coverAssetId], references: [id], onDelete: SetNull)
+  invites            ProjectInvite[]
+  friendDetails      ProjectFriendDetail?
+  messages           ProjectMessage[]
+  guestSessions      GuestSession[]
+
+  @@index([ownerUserId, updatedAt])
+  @@map("projects")
+}
+
+model ProjectInvite {
+  id             String       @id @default(cuid())
+  projectId      String
+  publicSlug     String       @unique
+  codeHash       String
+  expiresAt      DateTime
+  status         InviteStatus @default(ACTIVE)
+  accessCount    Int          @default(0)
+  lastAccessAt   DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  guestSessions  GuestSession[]
+
+  @@index([projectId, status])
+  @@map("project_invites")
+}
+
+model ProjectFriendDetail {
+  id            String    @id @default(cuid())
+  projectId     String    @unique
+  birthday       DateTime?
+  qq             String?
+  phone          String?
+  wechat         String?
+  friendMessage  String?   @db.Text
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("project_friend_details")
+}
+
+model ProjectMessage {
+  id                String     @id @default(cuid())
+  projectId         String
+  actorType         ActorType
+  actorNameSnapshot String
+  content           String     @db.Text
+  createdAt         DateTime   @default(now())
+  project           Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@map("project_messages")
+}
+
+model Asset {
+  id           String        @id @default(cuid())
+  ownerUserId  String?
+  bucket       String
+  objectKey    String        @unique
+  originalName String?
+  mimeType     String?
+  byteSize     BigInt?
+  assetType    AssetType
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  userProfiles     UserProfile[] @relation("user_profile_avatar")
+  projectCovers    Project[]   @relation("project_cover_asset")
+
+  @@index([ownerUserId, assetType])
+  @@map("assets")
+}
+
+model AdminUser {
+  id            String    @id @default(cuid())
+  username      String    @unique
+  passwordHash  String
+  isSuperAdmin  Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("admin_users")
+}
+
+model RefreshToken {
+  id           String    @id @default(cuid())
+  userId       String
+  tokenHash    String
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("refresh_tokens")
+}
+
+model GuestSession {
+  id             String        @id @default(cuid())
+  ownerUserId    String
+  inviteId       String
+  projectId      String
+  guestNameHint  String?
+  tokenHash      String
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  createdAt      DateTime      @default(now())
+  owner          User          @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  invite          ProjectInvite @relation(fields: [inviteId], references: [id], onDelete: Cascade)
+
+  @@index([inviteId, expiresAt])
+  @@map("guest_sessions")
+}

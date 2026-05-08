@@ -1,0 +1,18 @@
+[Unit]
+Description=CatchMemory Nest API
+After=network.target
+
+[Service]
+Type=simple
+User=catchmemory
+Group=catchmemory
+WorkingDirectory=/opt/catchmemory/app
+EnvironmentFile=/etc/catchmemory/api.env
+ExecStart=/usr/bin/node /opt/catchmemory/app/apps/api/dist/main.js
+Restart=always
+RestartSec=5
+StandardOutput=append:/var/log/catchmemory/api.stdout.log
+StandardError=append:/var/log/catchmemory/api.stderr.log
+
+[Install]
+WantedBy=multi-user.target

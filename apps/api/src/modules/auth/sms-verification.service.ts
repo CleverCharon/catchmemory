@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  Inject,
   Injectable,
   InternalServerErrorException,
   UnauthorizedException
@@ -22,9 +21,7 @@ interface CheckSmsVerifyCodeModel {
 
 @Injectable()
 export class SmsVerificationService {
-  constructor(
-    @Inject(AppConfigService) private readonly config: AppConfigService
-  ) {}
+  constructor(private readonly config: AppConfigService) {}
 
   async sendLoginOrRegisterCode(phone: string) {
     const sms = this.config.sms;
@@ -172,9 +169,7 @@ export class SmsVerificationService {
         method: "GET"
       });
     } catch {
-      throw new InternalServerErrorException(
-        "短信服务暂时不可用，请稍后再试。"
-      );
+      throw new InternalServerErrorException("短信服务暂时不可用，请稍后再试。");
     }
 
     const payload = (await response
@@ -186,18 +181,13 @@ export class SmsVerificationService {
     }
 
     if (!payload || payload.Success !== true || payload.Code !== "OK") {
-      throw new BadRequestException(
-        this.buildAliyunMessage(payload?.Code, payload?.Message)
-      );
+      throw new BadRequestException(this.buildAliyunMessage(payload?.Code, payload?.Message));
     }
 
     return payload;
   }
 
-  private mapAliyunError(
-    status: number,
-    payload: AliyunSmsResponse<unknown> | null
-  ) {
+  private mapAliyunError(status: number, payload: AliyunSmsResponse<unknown> | null) {
     const message = this.buildAliyunMessage(payload?.Code, payload?.Message);
 
     if (status === 401 || status === 403) {
@@ -233,10 +223,7 @@ export class SmsVerificationService {
       canonicalized
     )}`;
 
-    const signature = createHmac(
-      "sha1",
-      `${this.config.sms.accessKeySecret}&`
-    )
+    const signature = createHmac("sha1", `${this.config.sms.accessKeySecret}&`)
       .update(stringToSign)
       .digest("base64");
 
@@ -260,7 +247,7 @@ export class SmsVerificationService {
   private percentEncode(value: string) {
     return encodeURIComponent(value)
       .replace(/\!/g, "%21")
-      .replace(/\'/g, "%27")
+      .replace(/'/g, "%27")
       .replace(/\(/g, "%28")
       .replace(/\)/g, "%29")
       .replace(/\*/g, "%2A");

@@ -34,6 +34,7 @@ TARGET_CLIENT_FILE="$(mktemp)"
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 DUMP_FILE="${BACKUP_ROOT}/${SOURCE_NAME}-rds-${TIMESTAMP}.sql.gz"
 TARGET_DB_IDENT="$(mysql_ident "${TARGET_NAME}")"
+COLLATION_FIX_EXPR="${COLLATION_FIX_EXPR:-s/utf8mb4_0900_ai_ci/utf8mb4_unicode_ci/g; s/utf8mb4_0900_as_cs/utf8mb4_unicode_ci/g}"
 
 cleanup() {
   rm -f "${SOURCE_CLIENT_FILE}" "${TARGET_CLIENT_FILE}" "${DUMP_FILE}.tmp"
@@ -67,7 +68,9 @@ CREATE DATABASE ${TARGET_DB_IDENT}
 "
 
 echo "[3/3] Importing dump into local database..."
-gzip -dc "${DUMP_FILE}" | "${MYSQL_BIN}" --defaults-extra-file="${TARGET_CLIENT_FILE}" "${TARGET_NAME}"
+gzip -dc "${DUMP_FILE}" \
+  | sed -e "${COLLATION_FIX_EXPR}" \
+  | "${MYSQL_BIN}" --defaults-extra-file="${TARGET_CLIENT_FILE}" "${TARGET_NAME}"
 
 echo "Migration import finished."
 echo "Source dump kept at: ${DUMP_FILE}"

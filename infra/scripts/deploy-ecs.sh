@@ -30,6 +30,24 @@ fix_static_permissions() {
   find "${dist_dir}" -type f -exec chmod 644 {} \;
 }
 
+wait_for_api_health() {
+  local health_url="http://127.0.0.1:${PORT}/api/health"
+  local attempt
+
+  for attempt in {1..20}; do
+    if curl --fail --silent --show-error "${health_url}" >/dev/null; then
+      return 0
+    fi
+
+    sleep 1
+  done
+
+  echo "API health check failed after waiting for startup: ${health_url}" >&2
+  systemctl status catchmemory-api --no-pager --full | sed -n '1,40p' >&2
+  tail -n 80 "${LOG_DIR}/api.stderr.log" >&2 || true
+  return 1
+}
+
 ensure_runtime_user() {
   if ! getent group "${APP_GROUP}" >/dev/null 2>&1; then
     groupadd --system "${APP_GROUP}"
@@ -121,8 +139,7 @@ echo "[8/10] Restarting API service..."
 systemctl restart catchmemory-api
 systemctl restart catchmemory-api-healthcheck.timer
 systemctl status catchmemory-api --no-pager --full | sed -n '1,12p'
-sleep 2
-curl --fail --silent --show-error "http://127.0.0.1:${PORT}/api/health" >/dev/null
+wait_for_api_health
 
 echo "[9/10] Validating Nginx and reloading..."
 nginx -t

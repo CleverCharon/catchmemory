@@ -218,6 +218,15 @@ button {
   color: #aa3e26;
 }
 
+.inline-success {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(83, 158, 100, 0.24);
+  border-radius: 14px;
+  background: rgba(237, 249, 232, 0.9);
+  color: #3f7f39;
+}
+
 .admin-auth-button,
 .primary-button,
 .ghost-button,

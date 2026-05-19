@@ -21,9 +21,11 @@ import {
   GuestSessionItem,
   bulkDeleteAdminTableRows,
   clearAdminBucket,
+  clearAdminOrphanObjects,
   clearAdminSession,
   createAdminImpersonation,
   deleteAdminAsset,
+  deleteAdminUser,
   deleteInactiveAdminGuestSessionsByRange,
   deleteAdminTableRow,
   fetchAdminAssetSummary,
@@ -379,7 +381,7 @@ function UsersPage() {
     <section className="page-section">
       <SectionHeading
         title="用户列表"
-        subtitle="点击任意用户卡片可以进入详情页，查看登录信息、密码哈希和资料状态。"
+        subtitle="点击任意用户卡片可以进入详情页，查看访问时间、账号资料，并在确认身份后删除账号及关联数据。"
       />
 
       <div className="toolbar-card">
@@ -430,6 +432,7 @@ function UsersPage() {
                   <span className="meta-chip">项目 {item.projectCount}</span>
                   <span className="meta-chip">资源 {item.assetCount}</span>
                   <span className="meta-chip">最近登录 {formatDateTime(item.lastLoginAt)}</span>
+                  <span className="meta-chip">距上次访问 {formatElapsedSince(item.lastLoginAt)}</span>
                 </div>
               </div>
             </button>
@@ -520,6 +523,27 @@ function UserDetailPage() {
               代入该用户
             </button>
           ) : null}
+          {user ? (
+            <button
+              className="danger-button"
+              disabled={user.isSuperAdmin}
+              type="button"
+              onClick={() =>
+                setConfirmState({
+                  title: "删除该账号及所有关联信息？",
+                  description: `即将删除 ${user.realName || user.username}（@${user.username}）的账号、资料、项目、邀请、留言、Guest 会话、资源记录，并尝试删除其关联 OSS 图片。此操作不可撤销。`,
+                  confirmText: "确认删除账号",
+                  tone: "danger",
+                  onConfirm: async () => {
+                    await deleteAdminUser(user.id);
+                    navigate("/users", { replace: true });
+                  }
+                })
+              }
+            >
+              {user.isSuperAdmin ? "超级管理员不可删除" : "删除账号及关联信息"}
+            </button>
+          ) : null}
         </div>
 
         {error ? <InlineError text={error} /> : null}
@@ -549,11 +573,13 @@ function UserDetailPage() {
               </div>
               <p className="muted-line">@{user.username}</p>
               <p className="muted-line">最近登录：{formatDateTime(user.lastLoginAt)}</p>
+              <p className="muted-line">距上次访问：{formatElapsedSince(user.lastLoginAt)}</p>
 
               <div className="meta-chip-row">
                 <span className="meta-chip">项目 {user.projectCount}</span>
                 <span className="meta-chip">资源 {user.assetCount}</span>
                 <span className="meta-chip">Guest 会话 {user.guestSessionCount}</span>
+                {user.isSuperAdmin ? <span className="meta-chip">超级管理员保护</span> : null}
               </div>
             </div>
           </article>
@@ -567,6 +593,8 @@ function UserDetailPage() {
                   ["手机号", user.phone || "未填写"],
                   ["账号类型", user.role === "admin" ? "管理员" : "普通用户"],
                   ["状态", user.status],
+                  ["最近登录", formatDateTime(user.lastLoginAt)],
+                  ["距上次访问", formatElapsedSince(user.lastLoginAt)],
                   ["账号创建时间", formatDateTime(user.createdAt)],
                   ["账号更新时间", formatDateTime(user.updatedAt)]
                 ]}
@@ -657,6 +685,7 @@ function AssetsPage() {
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [loadingAssets, setLoadingAssets] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
 
@@ -676,6 +705,7 @@ function AssetsPage() {
   async function loadAssets() {
     setLoadingAssets(true);
     setError("");
+    setNotice("");
 
     try {
       const nextItems = await listAdminAssets(range.startAt, range.endAt);
@@ -700,10 +730,11 @@ function AssetsPage() {
       />
 
       {error ? <InlineError text={error} /> : null}
+      {notice ? <InlineSuccess text={notice} /> : null}
 
       <div className="overview-grid">
         {loadingSummary || !summary ? (
-          Array.from({ length: 4 }).map((_, index) => (
+          Array.from({ length: 5 }).map((_, index) => (
             <div className="metric-card is-loading" key={`metric-${index}`} />
           ))
         ) : (
@@ -717,7 +748,7 @@ function AssetsPage() {
               <strong className="metric-value">{summary.indexedImageCount}</strong>
             </article>
             <article className="metric-card">
-              <p className="metric-label">异常孤立图片</p>
+              <p className="metric-label">数据库孤立图片</p>
               <strong className="metric-value">{summary.orphanAssetCount}</strong>
             </article>
             <article className="metric-card">
@@ -726,11 +757,39 @@ function AssetsPage() {
                 {summary.bucketObjectCount === null ? "暂不可用" : summary.bucketObjectCount}
               </strong>
             </article>
+            <article className="metric-card">
+              <p className="metric-label">OSS 孤立对象</p>
+              <strong className="metric-value">
+                {summary.orphanBucketObjectCount === null ? "暂不可用" : summary.orphanBucketObjectCount}
+              </strong>
+            </article>
           </>
         )}
       </div>
 
       <div className="toolbar-card toolbar-card-wrap">
+        <button
+          className="primary-button"
+          type="button"
+          onClick={() =>
+            setConfirmState({
+              title: "清除 OSS 孤立图片？",
+              description:
+                "这只会删除 OSS Bucket 中没有对应 assets 数据库记录的对象，适合清理上传成功但数据库写入失败后残留的异常图片。",
+              confirmText: "确认清除孤立图片",
+              tone: "primary",
+              onConfirm: async () => {
+                const result = await clearAdminOrphanObjects();
+                setNotice(
+                  `已清除 ${result.bucketDeletedCount} 个 OSS 孤立对象，${result.bucketMissingCount} 个对象已不存在。`
+                );
+                await loadSummary();
+              }
+            })
+          }
+        >
+          清除异常孤立图片
+        </button>
         <button
           className="danger-button"
           type="button"
@@ -832,6 +891,7 @@ function AssetsPage() {
 }
 
 function DatabasePage() {
+  const navigate = useNavigate();
   const defaultRange = createDefaultRange(7);
   const [tables, setTables] = useState<AdminTableMeta[]>([]);
   const [selectedTableName, setSelectedTableName] = useState<string>("");
@@ -981,6 +1041,12 @@ function DatabasePage() {
                 </button>
                 <button
                   className="danger-button"
+                  disabled={!selectedTable.supportsBulkDelete}
+                  title={
+                    selectedTable.supportsBulkDelete
+                      ? undefined
+                      : "该表不支持批量删除。用户账号请进入用户详情页确认后删除。"
+                  }
                   type="button"
                   onClick={() =>
                     setConfirmState({
@@ -997,7 +1063,7 @@ function DatabasePage() {
                     })
                   }
                 >
-                  一键删除当前时间段
+                  {selectedTable.supportsBulkDelete ? "一键删除当前时间段" : "该表不支持批量删除"}
                 </button>
               </div>
 
@@ -1029,35 +1095,40 @@ function DatabasePage() {
                             >
                               修改
                             </button>
-                            <button
-                              className="danger-button"
-                              type="button"
-                              onClick={() =>
-                                setConfirmState({
-                                  title:
-                                    selectedTable.name === "users"
-                                      ? "删除该用户及其所有关联信息？"
-                                      : `删除这条 ${selectedTable.label} 记录？`,
-                                  description:
-                                    selectedTable.name === "users"
-                                      ? "这会一键删除该用户在所有表中的关联数据，并同步删除他上传到 OSS 的图片资源，不会影响其他用户。"
-                                      : "这是数据库层面的直接删除，请确认你知道这条记录会影响到哪些业务关系。",
-                                  confirmText: "确认删除",
-                                  tone: "danger",
-                                  onConfirm: async () => {
-                                    await deleteAdminTableRow(selectedTable.name, rowId);
-                                    setRows((current) =>
-                                      current.filter(
-                                        (currentRow) =>
-                                          String(currentRow[selectedTable.primaryKey] ?? "") !== rowId
-                                      )
-                                    );
-                                  }
-                                })
-                              }
-                            >
-                              删除
-                            </button>
+                            {selectedTable.name === "users" ? (
+                              <button
+                                className="primary-button"
+                                type="button"
+                                onClick={() => navigate(`/users/${rowId}`)}
+                              >
+                                去用户详情删除
+                              </button>
+                            ) : (
+                              <button
+                                className="danger-button"
+                                type="button"
+                                onClick={() =>
+                                  setConfirmState({
+                                    title: `删除这条 ${selectedTable.label} 记录？`,
+                                    description:
+                                      "这是数据库层面的直接删除，请确认你知道这条记录会影响到哪些业务关系。",
+                                    confirmText: "确认删除",
+                                    tone: "danger",
+                                    onConfirm: async () => {
+                                      await deleteAdminTableRow(selectedTable.name, rowId);
+                                      setRows((current) =>
+                                        current.filter(
+                                          (currentRow) =>
+                                            String(currentRow[selectedTable.primaryKey] ?? "") !== rowId
+                                        )
+                                      );
+                                    }
+                                  })
+                                }
+                              >
+                                删除
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -1528,6 +1599,10 @@ function InlineError(props: { text: string }) {
   return <p className="inline-error">{props.text}</p>;
 }
 
+function InlineSuccess(props: { text: string }) {
+  return <p className="inline-success">{props.text}</p>;
+}
+
 function LoadingCard(props: { text: string; compact?: boolean }) {
   return <div className={`panel-card loading-card${props.compact ? " is-compact" : ""}`}>{props.text}</div>;
 }
@@ -1587,6 +1662,54 @@ function formatDateTime(value: unknown) {
   ).padStart(2, "0")} ${String(date.getHours()).padStart(2, "0")}:${String(
     date.getMinutes()
   ).padStart(2, "0")}`;
+}
+
+function formatElapsedSince(value: unknown) {
+  if (!value) {
+    return "从未访问";
+  }
+
+  const date = new Date(String(value));
+
+  if (Number.isNaN(date.getTime())) {
+    return "未知";
+  }
+
+  const elapsedMilliseconds = Date.now() - date.getTime();
+
+  if (elapsedMilliseconds < 0) {
+    return "刚刚";
+  }
+
+  const elapsedMinutes = Math.floor(elapsedMilliseconds / (60 * 1000));
+
+  if (elapsedMinutes < 1) {
+    return "刚刚";
+  }
+
+  if (elapsedMinutes < 60) {
+    return `${elapsedMinutes} 分钟`;
+  }
+
+  const elapsedHours = Math.floor(elapsedMinutes / 60);
+
+  if (elapsedHours < 24) {
+    return `${elapsedHours} 小时`;
+  }
+
+  const elapsedDays = Math.floor(elapsedHours / 24);
+
+  if (elapsedDays < 30) {
+    return `${elapsedDays} 天`;
+  }
+
+  const elapsedMonths = Math.floor(elapsedDays / 30);
+
+  if (elapsedMonths < 12) {
+    return `${elapsedMonths} 个月`;
+  }
+
+  return `${Math.floor(elapsedMonths / 12)} 年`;
 }
 
 function formatBytes(value: string | number | null) {

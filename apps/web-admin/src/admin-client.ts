@@ -66,6 +66,7 @@ export interface AdminAssetSummary {
   indexedImageCount: number;
   orphanAssetCount: number;
   bucketObjectCount: number | null;
+  orphanBucketObjectCount: number | null;
 }
 
 export interface AdminAssetItem {
@@ -271,6 +272,18 @@ export async function getAdminUserDetail(userId: string) {
   return payload.user;
 }
 
+export async function deleteAdminUser(userId: string) {
+  return authRequestJson<{
+    deleted: boolean;
+    userId: string;
+    deletedAssetCount: number;
+    objectDeletedCount: number;
+    objectMissingCount: number;
+  }>(`/admin/users/${userId}`, {
+    method: "DELETE"
+  });
+}
+
 export async function createAdminImpersonation(userId: string) {
   return authRequestJson<{
     log: AdminImpersonationLog;
@@ -333,6 +346,18 @@ export async function clearAdminBucket() {
     bucketDeletedCount: number;
     bucketMissingCount: number;
   }>("/admin/assets/clear-bucket", {
+    method: "POST"
+  });
+}
+
+export async function clearAdminOrphanObjects() {
+  return authRequestJson<{
+    cleared: boolean;
+    orphanObjectCount: number;
+    bucketDeletedCount: number;
+    bucketMissingCount: number;
+    objectKeys: string[];
+  }>("/admin/assets/clear-orphan-objects", {
     method: "POST"
   });
 }

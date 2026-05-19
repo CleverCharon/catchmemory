@@ -108,6 +108,7 @@ interface AssetRow extends RowDataPacket {
 interface UserDeletionProfileRow extends RowDataPacket {
   user_id: string;
   username: string;
+  is_super_admin: 0 | 1 | null;
 }
 
 interface GuestSessionListRow extends RowDataPacket {
@@ -130,11 +131,11 @@ const ADMIN_TABLES: Record<AdminTableName, AdminTableMeta> = {
   users: {
     name: "users",
     label: "用户主表",
-    description: "保存登录手机号、密码哈希、账号状态与最近登录时间。",
+    description: "保存登录手机号、密码哈希、账号状态与最近登录时间。删除账号请进入用户详情页，避免只看 ID 误删。",
     primaryKey: "id",
     timeColumn: "created_at",
     updatedAtColumn: "updated_at",
-    supportsBulkDelete: true,
+    supportsBulkDelete: false,
     columns: [
       { name: "id", label: "ID", description: "用户主键", type: "text" },
       { name: "phone", label: "手机号", description: "登录手机号", type: "text", editable: true },
@@ -765,6 +766,14 @@ export class AdminService {
     };
   }
 
+  async deleteUserAccount(userId: string, actorUserId: string) {
+    if (userId === actorUserId) {
+      throw new BadRequestException("不能删除当前登录的管理员账号。");
+    }
+
+    return this.deleteUserDeep(userId, { forbidSuperAdmin: true });
+  }
+
   async listGuestSessions(input: {
     startAt?: string;
     endAt?: string;
@@ -1012,7 +1021,7 @@ export class AdminService {
     }
 
     if (table.name === "users") {
-      return this.deleteUserDeep(rowId);
+      throw new BadRequestException("用户主表不支持直接删除，请进入用户详情页确认用户名和资料后再删除账号。");
     }
 
     await this.database.execute(
@@ -1049,27 +1058,6 @@ export class AdminService {
 
     if (count > 200) {
       throw new BadRequestException("单次最多批量删除 200 条记录，请缩小时间范围后再操作。");
-    }
-
-    if (table.name === "users") {
-      const userRows = await this.database.query<RowDataPacket[]>(
-        `
-          SELECT id
-          FROM users
-          WHERE created_at >= ? AND created_at <= ?
-        `,
-        [range.start, range.end]
-      );
-
-      for (const row of userRows) {
-        await this.deleteUserDeep(String(row.id));
-      }
-
-      return {
-        deleted: true,
-        tableName: table.name,
-        count: userRows.length
-      };
     }
 
     if (table.name === "assets") {
@@ -1160,13 +1148,18 @@ export class AdminService {
     }
   }
 
-  private async deleteUserDeep(userId: string) {
+  private async deleteUserDeep(
+    userId: string,
+    options: { forbidSuperAdmin?: boolean } = {}
+  ) {
     const userRows = await this.database.query<UserDeletionProfileRow[]>(
       `
         SELECT
           up.user_id,
-          up.display_name AS username
+          up.display_name AS username,
+          au.is_super_admin
         FROM user_profiles up
+        LEFT JOIN admin_users au ON au.username = up.display_name
         WHERE up.user_id = ?
         LIMIT 1
       `,
@@ -1177,6 +1170,10 @@ export class AdminService {
 
     if (!userProfile) {
       throw new NotFoundException("未找到该用户。");
+    }
+
+    if (options.forbidSuperAdmin && Boolean(userProfile.is_super_admin)) {
+      throw new BadRequestException("不能从这里删除超级管理员账号。");
     }
 
     const assetRows = await this.database.query<AssetRow[]>(
@@ -1195,8 +1192,14 @@ export class AdminService {
             FROM projects
             WHERE owner_user_id = ? AND cover_asset_id IS NOT NULL
           )
+          OR a.id IN (
+            SELECT pgi.asset_id
+            FROM project_gallery_items pgi
+            INNER JOIN projects p ON p.id = pgi.project_id
+            WHERE p.owner_user_id = ?
+          )
       `,
-      [userId, userId, userId]
+      [userId, userId, userId, userId]
     );
 
     await this.database.withTransaction(async (connection) => {
@@ -1250,6 +1253,10 @@ export class AdminService {
       );
 
       await connection.execute("DELETE FROM refresh_tokens WHERE user_id = ?", [userId]);
+      await connection.execute(
+        "DELETE FROM admin_impersonation_logs WHERE admin_user_id = ? OR target_user_id = ?",
+        [userId, userId]
+      );
       await connection.execute("DELETE FROM projects WHERE owner_user_id = ?", [userId]);
       await connection.execute("DELETE FROM admin_users WHERE username = ?", [userProfile.username]);
       await connection.execute("DELETE FROM user_profiles WHERE user_id = ?", [userId]);

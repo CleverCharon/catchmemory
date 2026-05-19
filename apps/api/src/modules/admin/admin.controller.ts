@@ -70,6 +70,15 @@ export class AdminController {
     return this.adminService.getUserDetail(userId);
   }
 
+  @Delete("users/:userId")
+  async deleteUser(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("userId") userId: string
+  ) {
+    const adminUser = await this.requireAdmin(authorization);
+    return this.adminService.deleteUserAccount(userId, adminUser.id);
+  }
+
   @Post("impersonations/:userId")
   async createImpersonation(
     @Headers("authorization") authorization: string | undefined,

@@ -50,7 +50,8 @@ cd /opt/catchmemory/app
 git pull
 sudo bash infra/scripts/install-local-mariadb.sh
 ```
-
+DATABASE_URL=mysql://zmc:261333@127.0.0.1:3306/catchmemory
+DATABASE_MIGRATION_URL=mysql://clever:261333@127.0.0.1:3306/catchmemory
 脚本会做这些事：
 
 - 安装 MariaDB

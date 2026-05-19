@@ -519,7 +519,7 @@ export class ProjectsService {
     }
 
     if (value instanceof Date) {
-      return value.toISOString().slice(0, 10);
+      return this.formatDateOnly(value);
     }
 
     const birthday = String(value).trim();
@@ -541,10 +541,16 @@ export class ProjectsService {
     }
 
     if (value instanceof Date) {
-      return value.toISOString().slice(0, 10);
+      return this.formatDateOnly(value);
     }
 
     return String(value).slice(0, 10);
+  }
+
+  private formatDateOnly(value: Date) {
+    return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(
+      value.getDate()
+    ).padStart(2, "0")}`;
   }
 
   private async getFormattedProjectDetail(row: ProjectRow) {

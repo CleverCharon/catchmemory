@@ -1,6 +1,8 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException
 } from "@nestjs/common";
@@ -72,9 +74,12 @@ interface AuthUserRow extends RowDataPacket {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
-    private readonly database: DatabaseService,
-    private readonly config: AppConfigService,
+    @Inject(DatabaseService) private readonly database: DatabaseService,
+    @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Inject(SmsVerificationService)
     private readonly smsVerificationService: SmsVerificationService
   ) {}
 
@@ -257,9 +262,14 @@ export class AuthService {
   }
 
   private async touchLastLogin(userId: string) {
-    await this.database.execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [
-      userId
-    ]);
+    try {
+      await this.database.execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [
+        userId
+      ]);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "unknown error";
+      this.logger.warn(`Failed to update last_login_at for user ${userId}: ${reason}`);
+    }
   }
 
   private async findUserByUsername(username: string) {

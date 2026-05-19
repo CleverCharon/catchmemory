@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
   InternalServerErrorException,
   UnauthorizedException
@@ -21,7 +22,7 @@ interface CheckSmsVerifyCodeModel {
 
 @Injectable()
 export class SmsVerificationService {
-  constructor(private readonly config: AppConfigService) {}
+  constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
 
   async sendLoginOrRegisterCode(phone: string) {
     const sms = this.config.sms;

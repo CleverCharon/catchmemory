@@ -12,6 +12,7 @@ export function loadAppEnv() {
   loaded = true;
 
   const candidatePaths = [
+    "/etc/catchmemory/api.env",
     resolve(process.cwd(), "../../.env"),
     resolve(process.cwd(), "../.env"),
     resolve(process.cwd(), ".env")

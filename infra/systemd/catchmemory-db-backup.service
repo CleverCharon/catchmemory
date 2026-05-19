@@ -1,0 +1,11 @@
+[Unit]
+Description=Backup CatchMemory local MySQL database
+After=network-online.target mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash /opt/catchmemory/app/infra/scripts/backup-local-mysql.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

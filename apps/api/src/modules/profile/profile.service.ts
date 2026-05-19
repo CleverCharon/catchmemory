@@ -137,7 +137,7 @@ export class ProfileService {
     }
 
     if (value instanceof Date) {
-      return value.toISOString().slice(0, 10);
+      return this.formatDateOnly(value);
     }
 
     const birthday = value.trim();
@@ -150,6 +150,12 @@ export class ProfileService {
     }
 
     return birthday;
+  }
+
+  private formatDateOnly(value: Date) {
+    return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(
+      value.getDate()
+    ).padStart(2, "0")}`;
   }
 
   private formatProfile(row: ProfileRow, user: AuthUser) {

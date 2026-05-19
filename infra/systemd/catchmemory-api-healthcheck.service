@@ -1,0 +1,9 @@
+[Unit]
+Description=CatchMemory API health check
+After=catchmemory-api.service
+Wants=catchmemory-api.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash /opt/catchmemory/app/infra/scripts/check-api-health.sh --restart-on-failure
+

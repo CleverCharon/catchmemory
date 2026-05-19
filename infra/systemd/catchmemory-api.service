@@ -1,6 +1,8 @@
 [Unit]
 Description=CatchMemory Nest API
 After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -11,6 +13,12 @@ EnvironmentFile=/etc/catchmemory/api.env
 ExecStart=/usr/bin/node /opt/catchmemory/app/apps/api/dist/main.js
 Restart=always
 RestartSec=5
+TimeoutStartSec=30
+TimeoutStopSec=30
+UMask=0022
+NoNewPrivileges=true
+PrivateTmp=true
+LimitNOFILE=65535
 StandardOutput=append:/var/log/catchmemory/api.stdout.log
 StandardError=append:/var/log/catchmemory/api.stderr.log
 

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run CatchMemory local MySQL database backup daily
+
+[Timer]
+OnCalendar=*-*-* 03:20:00
+RandomizedDelaySec=20m
+Persistent=true
+Unit=catchmemory-db-backup.service
+
+[Install]
+WantedBy=timers.target

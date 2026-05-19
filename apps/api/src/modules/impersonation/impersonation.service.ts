@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException
 } from "@nestjs/common";
@@ -52,6 +53,8 @@ const message = {
 
 @Injectable()
 export class ImpersonationService {
+  private readonly logger = new Logger(ImpersonationService.name);
+
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
     @Inject(AppConfigService) private readonly config: AppConfigService
@@ -184,7 +187,14 @@ export class ImpersonationService {
       }
     );
 
-    await this.database.execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [user.id]);
+    try {
+      await this.database.execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [
+        user.id
+      ]);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "unknown error";
+      this.logger.warn(`Failed to update last_login_at for user ${user.id}: ${reason}`);
+    }
 
     return {
       message: "代入登录成功。",

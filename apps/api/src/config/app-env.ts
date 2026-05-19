@@ -34,6 +34,7 @@ const envSchema = z.object({
   APP_PUBLIC_DOMAIN_ADMIN: z.string().url().optional(),
   APP_PUBLIC_DOMAIN_API: z.string().url().optional(),
   APP_PUBLIC_DOMAIN_IMG: z.string().url().optional(),
+  APP_ASSET_URL_MODE: z.enum(["signed", "public"]).optional(),
   ECS_PUBLIC_IP: z.string().optional()
 });
 

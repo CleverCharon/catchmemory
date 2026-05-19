@@ -48,6 +48,7 @@ export class AppConfigService {
       region: this.env.ALIYUN_REGION,
       bucket: this.env.ALIYUN_OSS_BUCKET,
       endpoint: this.env.ALIYUN_OSS_ENDPOINT,
+      publicEndpoint: this.toPublicOssEndpoint(this.env.ALIYUN_OSS_ENDPOINT),
       publicBaseUrl: this.env.ALIYUN_OSS_PUBLIC_BASE_URL || null
     };
   }
@@ -84,13 +85,17 @@ export class AppConfigService {
     };
   }
 
+  get assetUrlMode() {
+    return this.env.APP_ASSET_URL_MODE ?? "signed";
+  }
+
   buildAssetUrl(objectKey: string) {
-    const publicBaseUrl = this.env.ALIYUN_OSS_PUBLIC_BASE_URL;
+    const publicBaseUrl = this.env.APP_PUBLIC_DOMAIN_IMG || this.env.ALIYUN_OSS_PUBLIC_BASE_URL;
     if (publicBaseUrl) {
       return `${publicBaseUrl.replace(/\/$/, "")}/${objectKey.replace(/^\/+/, "")}`;
     }
 
-    const endpointHost = this.env.ALIYUN_OSS_ENDPOINT.replace(/^https?:\/\//, "");
+    const endpointHost = this.oss.publicEndpoint.replace(/^https?:\/\//, "");
     return `https://${this.env.ALIYUN_OSS_BUCKET}.${endpointHost}/${objectKey.replace(/^\/+/, "")}`;
   }
 
@@ -101,5 +106,11 @@ export class AppConfigService {
       api: this.env.APP_PUBLIC_DOMAIN_API ?? null,
       img: this.env.APP_PUBLIC_DOMAIN_IMG ?? null
     };
+  }
+
+  private toPublicOssEndpoint(endpoint: string) {
+    const url = new URL(endpoint);
+    url.hostname = url.hostname.replace(/-internal(?=\.)/, "");
+    return url.toString().replace(/\/$/, "");
   }
 }

@@ -119,6 +119,14 @@ export class AdminController {
     return this.adminService.clearAllAssets();
   }
 
+  @Post("assets/clear-orphan-objects")
+  async clearOrphanBucketObjects(
+    @Headers("authorization") authorization: string | undefined
+  ) {
+    await this.requireAdmin(authorization);
+    return this.adminService.clearOrphanBucketObjects();
+  }
+
   @Get("tables/meta")
   async getTableMeta(@Headers("authorization") authorization: string | undefined) {
     await this.requireAdmin(authorization);

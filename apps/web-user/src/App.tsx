@@ -58,6 +58,7 @@ import {
   type ProjectMessage,
   type UserProfile
 } from "./auth-client";
+import { copyText } from "./clipboard";
 
 type LoginMode = "password" | "phone";
 type AuthTab = "login" | "register";
@@ -1217,7 +1218,7 @@ function ProfilePage({ mode }: { mode: "setup" | "view" }) {
                   <strong>{form.phone || "-"}</strong>
                 </div>
 
-                <label className="field select-field">
+                <div className="field select-field">
                   <span>{text.gender}</span>
                   <FancySelect
                     ariaLabel={text.gender}
@@ -1225,7 +1226,7 @@ function ProfilePage({ mode }: { mode: "setup" | "view" }) {
                     options={genderOptions}
                     value={form.gender}
                   />
-                </label>
+                </div>
 
                 <BirthdayField
                   onChange={(birthday) => setForm({ ...form, birthday })}
@@ -1369,7 +1370,7 @@ function HomePage() {
               value={keyword}
             />
           </label>
-          <label className="sort-box select-field">
+          <div className="sort-box select-field">
             <span>{text.sortUpdated}</span>
             <FancySelect
               ariaLabel={text.sortUpdated}
@@ -1377,7 +1378,7 @@ function HomePage() {
               options={sortOptions}
               value={sort}
             />
-          </label>
+          </div>
         </section>
 
         <section className="harvest-panel">
@@ -1601,7 +1602,7 @@ function ProjectFormPage({ mode }: { mode: "new" | "edit" }) {
               />
             </label>
 
-            <label className="field select-field">
+            <div className="field select-field">
               <span>{text.gender}</span>
               <FancySelect
                 ariaLabel={text.gender}
@@ -1609,7 +1610,7 @@ function ProjectFormPage({ mode }: { mode: "new" | "edit" }) {
                 options={genderOptions}
                 value={form.friendGender}
               />
-            </label>
+            </div>
           </div>
 
           <label className="field">
@@ -1658,6 +1659,7 @@ function InviteSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const shareUrlRef = useRef<HTMLTextAreaElement | null>(null);
   const headerChrome = useOwnerHeaderChrome();
 
   useEffect(() => {
@@ -1737,12 +1739,16 @@ function InviteSettingsPage() {
       return;
     }
 
-    try {
-      await navigator.clipboard.writeText(shareUrl);
+    const copied = await copyText(shareUrl);
+
+    if (copied) {
       setToast({ type: "success", message: text.inviteCopied });
-    } catch {
-      setToast({ type: "error", message: text.copyFailed });
+      return;
     }
+
+    shareUrlRef.current?.focus();
+    shareUrlRef.current?.select();
+    setToast({ type: "error", message: text.copyFailed });
   }
 
   async function handleRevokeInvite() {
@@ -1829,7 +1835,7 @@ function InviteSettingsPage() {
               />
             </label>
 
-            <label className="field select-field">
+            <div className="field select-field">
               <span>{text.inviteExpiry}</span>
               <FancySelect
                 ariaLabel={text.inviteExpiry}
@@ -1837,7 +1843,7 @@ function InviteSettingsPage() {
                 options={inviteExpiryOptions}
                 value={form.expiryOption}
               />
-            </label>
+            </div>
           </div>
 
           <div className="panel-actions">
@@ -1881,7 +1887,12 @@ function InviteSettingsPage() {
                 {shareUrl ? (
                   <label className="field">
                     <span>{text.inviteLinkReady}</span>
-                    <textarea className="share-url-box" readOnly value={shareUrl} />
+                    <textarea
+                      className="share-url-box"
+                      readOnly
+                      ref={shareUrlRef}
+                      value={shareUrl}
+                    />
                   </label>
                 ) : null}
                 <div className="panel-actions wrap">
@@ -3178,7 +3189,11 @@ function FancySelect({
         aria-expanded={open}
         aria-label={ariaLabel}
         className="fancy-select-trigger"
-        onClick={() => setOpen((current) => !current)}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen((current) => !current);
+        }}
         type="button"
       >
         <span>{selected.label}</span>
@@ -3191,7 +3206,9 @@ function FancySelect({
             <button
               className={option.value === value ? "active" : ""}
               key={`${ariaLabel}-${option.value || "empty"}`}
-              onClick={() => {
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
                 onChange(option.value);
                 setOpen(false);
               }}

@@ -24,11 +24,16 @@ interface AssetRow extends RowDataPacket {
   asset_type: UploadUsage;
 }
 
+interface AssetObjectKeyRow extends RowDataPacket {
+  object_key: string;
+}
+
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 @Injectable()
 export class UploadService {
   private readonly ossClient: OSS;
+  private readonly publicUrlClient: OSS;
 
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
@@ -38,6 +43,13 @@ export class UploadService {
       region: config.oss.region,
       bucket: config.oss.bucket,
       endpoint: config.oss.endpoint,
+      accessKeyId: config.ossAccess.accessKeyId,
+      accessKeySecret: config.ossAccess.accessKeySecret
+    });
+    this.publicUrlClient = new OSS({
+      region: config.oss.region,
+      bucket: config.oss.bucket,
+      endpoint: config.oss.publicEndpoint,
       accessKeyId: config.ossAccess.accessKeyId,
       accessKeySecret: config.ossAccess.accessKeySecret
     });
@@ -140,6 +152,33 @@ export class UploadService {
     };
   }
 
+  async clearOrphanBucketObjects() {
+    const objectKeys = await this.listOrphanBucketObjectKeys();
+    let deletedCount = 0;
+    let missingCount = 0;
+
+    for (const objectKey of objectKeys) {
+      const result = await this.deleteObject(objectKey);
+
+      if (result.deleted) {
+        deletedCount += 1;
+      } else if (result.missing) {
+        missingCount += 1;
+      }
+    }
+
+    return {
+      objectKeys,
+      deletedCount,
+      missingCount
+    };
+  }
+
+  async countOrphanBucketObjects() {
+    const objectKeys = await this.listOrphanBucketObjectKeys();
+    return objectKeys.length;
+  }
+
   async listAllObjectKeys() {
     const objectKeys: string[] = [];
     let total = 0;
@@ -177,6 +216,16 @@ export class UploadService {
     return objectKeys;
   }
 
+  async listOrphanBucketObjectKeys() {
+    const [bucketObjectKeys, indexedObjectKeys] = await Promise.all([
+      this.listAllObjectKeys(),
+      this.listIndexedObjectKeys()
+    ]);
+    const indexedObjectKeySet = new Set(indexedObjectKeys);
+
+    return bucketObjectKeys.filter((objectKey) => !indexedObjectKeySet.has(objectKey));
+  }
+
   async deleteObject(objectKey: string) {
     try {
       await this.ossClient.delete(objectKey);
@@ -199,9 +248,31 @@ export class UploadService {
   }
 
   getImageUrl(objectKey: string) {
-    return this.ossClient.signatureUrl(objectKey, {
+    if (this.config.assetUrlMode === "public") {
+      return this.config.buildAssetUrl(objectKey);
+    }
+
+    return this.publicUrlClient.signatureUrl(objectKey, {
       expires: 3600
     });
+  }
+
+  private async listIndexedObjectKeys() {
+    const rows = await this.database.query<AssetObjectKeyRow[]>(
+      `
+        SELECT object_key
+        FROM assets
+        WHERE COALESCE(object_key, '') <> ''
+      `
+    );
+
+    return Array.from(
+      new Set(
+        rows
+          .map((row) => row.object_key)
+          .filter((objectKey): objectKey is string => objectKey.trim().length > 0)
+      )
+    );
   }
 
   private parseDataUrl(dataUrl: string, fallbackMimeType?: string) {

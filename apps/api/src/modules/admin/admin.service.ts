@@ -564,7 +564,13 @@ export class AdminService {
   }
 
   async getAssetSummary() {
-    const [indexedAssetCount, indexedImageCount, orphanAssetCount, bucketObjectCount] =
+    const [
+      indexedAssetCount,
+      indexedImageCount,
+      orphanAssetCount,
+      bucketObjectCount,
+      orphanBucketObjectCount
+    ] =
       await Promise.all([
         this.getCount("SELECT COUNT(*) AS count FROM assets"),
         this.getCount("SELECT COUNT(*) AS count FROM assets WHERE COALESCE(mime_type, '') LIKE 'image/%'"),
@@ -577,9 +583,10 @@ export class AdminService {
               AND (SELECT COUNT(*) FROM user_profiles up WHERE up.avatar_asset_id = a.id) = 0
               AND (SELECT COUNT(*) FROM projects p WHERE p.cover_asset_id = a.id) = 0
               AND (SELECT COUNT(*) FROM project_gallery_items pg WHERE pg.asset_id = a.id) = 0
-          `
-        ),
-        this.safeBucketCount()
+            `
+          ),
+        this.safeBucketCount(),
+        this.safeOrphanBucketCount()
       ]);
 
     return {
@@ -587,7 +594,8 @@ export class AdminService {
         indexedAssetCount,
         indexedImageCount,
         orphanAssetCount,
-        bucketObjectCount
+        bucketObjectCount,
+        orphanBucketObjectCount
       }
     };
   }
@@ -742,6 +750,18 @@ export class AdminService {
       assetRecordCount: assetRows.length,
       bucketDeletedCount: bucketResult.deletedCount,
       bucketMissingCount: bucketResult.missingCount
+    };
+  }
+
+  async clearOrphanBucketObjects() {
+    const bucketResult = await this.uploadService.clearOrphanBucketObjects();
+
+    return {
+      cleared: true,
+      orphanObjectCount: bucketResult.objectKeys.length,
+      bucketDeletedCount: bucketResult.deletedCount,
+      bucketMissingCount: bucketResult.missingCount,
+      objectKeys: bucketResult.objectKeys
     };
   }
 
@@ -1127,6 +1147,14 @@ export class AdminService {
   private async safeBucketCount() {
     try {
       return await this.uploadService.getBucketObjectCount();
+    } catch {
+      return null;
+    }
+  }
+
+  private async safeOrphanBucketCount() {
+    try {
+      return await this.uploadService.countOrphanBucketObjects();
     } catch {
       return null;
     }

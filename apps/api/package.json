@@ -5,6 +5,9 @@
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "cleanup:orphan-oss": "node dist/scripts/clear-orphan-oss.js",
+    "cleanup:orphan-oss:dev": "tsx src/scripts/clear-orphan-oss.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

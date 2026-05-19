@@ -11,6 +11,8 @@
 - 仓库目录：`/opt/catchmemory/app`
 - API 环境变量：`/etc/catchmemory/api.env`
 
+如果你的 ECS 和当前线上一样是 `Alibaba Cloud Linux 3`，需要把初始化命令里的 `apt` 流程改成 `dnf`，但目录结构、systemd 服务路径、Nginx 配置路径保持一致。
+
 ---
 
 ## 1. 服务器目录结构
@@ -22,6 +24,12 @@ ECS 上最终建议保持这套结构：
 /etc/catchmemory/api.env        # 生产环境变量
 /var/log/catchmemory            # API 日志
 /var/backups/catchmemory        # 后续数据库/配置备份目录
+```
+
+如果为了降低 RDS 成本，将数据库迁到 ECS 本机 MariaDB，迁移和备份步骤见：
+
+```text
+docs/ecs-local-mariadb-migration.md
 ```
 
 前端构建产物在仓库内：
@@ -148,22 +156,32 @@ sudo bash infra/scripts/install-service-and-nginx.sh production
 
 正式配置会使用：
 
+- `catchmemory.cn`
 - `app.catchmemory.cn`
 - `admin.catchmemory.cn`
 - `api.catchmemory.cn`
 
-生产配置中的证书路径默认写的是：
+生产配置默认按“每个域名单独证书”组织：
 
 ```text
-/etc/nginx/ssl/catchmemory/fullchain.pem
-/etc/nginx/ssl/catchmemory/privkey.pem
+/etc/nginx/ssl/catchmemory/root.fullchain.pem
+/etc/nginx/ssl/catchmemory/root.privkey.pem
+/etc/nginx/ssl/catchmemory/app.fullchain.pem
+/etc/nginx/ssl/catchmemory/app.privkey.pem
+/etc/nginx/ssl/catchmemory/admin.fullchain.pem
+/etc/nginx/ssl/catchmemory/admin.privkey.pem
+/etc/nginx/ssl/catchmemory/api.fullchain.pem
+/etc/nginx/ssl/catchmemory/api.privkey.pem
 ```
 
-如果你的证书实际不在这个位置，就把：
+正式 Nginx 模板会同时处理：
 
-`infra/nginx/catchmemory.production.conf`
+- `catchmemory.cn -> https://app.catchmemory.cn`
+- `app.catchmemory.cn`
+- `admin.catchmemory.cn`
+- `api.catchmemory.cn`
 
-里的证书路径改成你的真实路径再安装。
+并且 `app/admin` 站点自带 `/api` 反代兜底，避免前端使用相对路径请求时直接失败。
 
 ---
 
@@ -180,12 +198,24 @@ sudo bash infra/scripts/deploy-ecs.sh
 这个脚本会自动：
 
 - 读取 `/etc/catchmemory/api.env`
-- `pnpm install --frozen-lockfile`
+- `CI=true pnpm install --frozen-lockfile --prod=false`
 - 构建 `web-user`
 - 构建 `web-admin`
 - 构建 `api`
+- 安装正式 `catchmemory-api.service`
+- 安装 API 健康检查 `systemd timer`
+- 安装 `logrotate`
+- 重新加载 `systemd`
 - 重启 `catchmemory-api`
+- 本机健康检查 `/api/health`
 - 检查并重载 `nginx`
+
+生产环境不再依赖 `pnpm --filter @catchmemory/api dev` 或 `tsx watch`。
+正式 API 运行方式是：
+
+```text
+/usr/bin/node /opt/catchmemory/app/apps/api/dist/main.js
+```
 
 ---
 
@@ -216,12 +246,29 @@ sudo systemctl enable catchmemory-api
 /var/log/catchmemory/api.stderr.log
 ```
 
+这些日志会通过 `logrotate` 自动轮转，避免长时间运行后日志持续膨胀把磁盘吃满。
+
 实时看日志：
 
 ```bash
 sudo tail -f /var/log/catchmemory/api.stdout.log
 sudo tail -f /var/log/catchmemory/api.stderr.log
 ```
+
+查看健康检查定时器：
+
+```bash
+sudo systemctl status catchmemory-api-healthcheck.timer
+sudo systemctl list-timers | grep catchmemory
+```
+
+手动执行一次健康检查：
+
+```bash
+sudo bash /opt/catchmemory/app/infra/scripts/check-api-health.sh
+```
+
+如果健康检查失败，定时器执行的版本会自动重启 `catchmemory-api`。
 
 ---
 

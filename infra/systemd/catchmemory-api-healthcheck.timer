@@ -1,0 +1,11 @@
+[Unit]
+Description=Run CatchMemory API health check every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=15s
+Unit=catchmemory-api-healthcheck.service
+
+[Install]
+WantedBy=timers.target
